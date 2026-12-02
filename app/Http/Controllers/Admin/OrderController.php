@@ -10,6 +10,7 @@ use App\Services\InvoiceService;
 use App\Services\TestDataFilter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Carbon\Carbon;
 
 class OrderController extends Controller
 {
@@ -152,6 +153,38 @@ class OrderController extends Controller
 
         $order->shipping_fee = $validated['shipping_fee'];
         $order->save();
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * 発送済みの注文の発送日を変更する。
+     * 請求月は発送日で決まるため、送料を後から直して発送し直した場合などに
+     * 本来の月の請求へ戻せるようにする
+     */
+    public function updateShippedAt(Request $request, Order $order)
+    {
+        $validated = $request->validate([
+            'shipped_date' => 'required|date_format:Y-m-d|before_or_equal:today'
+        ]);
+
+        if ((int) $order->status !== InvoiceService::SHIPPED_STATUS) {
+            return response()->json(['success' => false, 'message' => '発送済みの注文のみ発送日を変更できます'], 403);
+        }
+
+        $old = $order->shipped_at ? $order->shipped_at->format('Y-m-d H:i:s') : null;
+        // 時刻は元の値を残し、日付だけ差し替える
+        $base = $order->shipped_at ?: now();
+        $order->shipped_at = Carbon::parse($validated['shipped_date'])->setTimeFrom($base);
+        $order->save();
+
+        $this->activityLogService->log(
+            'order_shipped_at_updated',
+            $order,
+            ['shipped_at' => $old],
+            ['shipped_at' => $order->shipped_at->format('Y-m-d H:i:s')],
+            '発送日を ' . ($old ? substr($old, 0, 10) : '未設定') . ' から ' . $order->shipped_at->format('Y-m-d') . ' に変更しました'
+        );
 
         return response()->json(['success' => true]);
     }

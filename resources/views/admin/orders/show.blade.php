@@ -23,6 +23,7 @@ case 'order_created': return '注文作成';
 case 'order_updated': return '注文更新';
 case 'order_deleted': return '注文削除';
 case 'order_cancelled': return '注文キャンセル';
+case 'order_shipped_at_updated': return '発送日変更';
 default: return $action;
 }
 }
@@ -46,6 +47,16 @@ default: return $action;
 			<dd>{{ optional($order->merchant)->postal_code1 && optional($order->merchant)->postal_code2 ? '〒' . $order->merchant->postal_code1 . '-' . $order->merchant->postal_code2 . ' ' : '' }}{{ optional($order->merchant)->address }}</dd>
 			<dt>電話番号</dt>
 			<dd>{{ optional($order->merchant)->phone }}</dd>
+			@if((int) $order->status === 6)
+			<dt>発送日</dt>
+			<dd>
+				<div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+					<input type="date" id="shipped-date-input" value="{{ optional($order->shipped_at)->format('Y-m-d') }}" max="{{ now()->format('Y-m-d') }}" style="padding:4px 8px; border:1px solid #aaa; border-radius:4px; background:#fff; color:#333; font-size:16px;">
+					<button type="button" id="shipped-date-save" style="padding:4px 12px; background:#4a90d9; color:#fff; border:none; border-radius:4px; font-size:14px; cursor:pointer; white-space:nowrap;">変更</button>
+				</div>
+				<p style="margin:4px 0 0; font-size:12px; color:#666;">請求は発送日の月に計上されます（現在：{{ optional($order->shipped_at)->format('Y年n月') ?? '未設定' }}分）</p>
+			</dd>
+			@endif
 		</dl>
 		<div class="lma-detail_wrap">
 			<table class="lma-detail_tbl">
@@ -216,6 +227,43 @@ default: return $action;
 							alert('送料を更新しました');
 						} else {
 							alert('更新に失敗しました');
+						}
+					})
+					.catch(error => {
+						console.error('Error:', error);
+						alert('エラーが発生しました');
+					});
+			});
+		}
+
+		const shippedDateSaveBtn = document.getElementById('shipped-date-save');
+		if (shippedDateSaveBtn) {
+			shippedDateSaveBtn.addEventListener('click', function() {
+				const shippedDate = document.getElementById('shipped-date-input').value;
+				if (!shippedDate) {
+					alert('発送日を入力してください');
+					return;
+				}
+				const [y, m] = shippedDate.split('-');
+				if (!confirm('発送日を ' + shippedDate + ' に変更しますか？\nこの注文は ' + y + '年' + parseInt(m) + '月分の請求になります。')) {
+					return;
+				}
+				fetch(`${BASE_URL}/admin/orders/{{ $order->id }}/shipped-at`, {
+						method: 'PUT',
+						headers: {
+							'Content-Type': 'application/json',
+							'Accept': 'application/json',
+							'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+						},
+						body: JSON.stringify({ shipped_date: shippedDate })
+					})
+					.then(response => response.json())
+					.then(data => {
+						if (data.success) {
+							alert('発送日を変更しました');
+							location.reload();
+						} else {
+							alert(data.message || '変更に失敗しました');
 						}
 					})
 					.catch(error => {
