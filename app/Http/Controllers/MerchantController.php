@@ -125,42 +125,57 @@ class MerchantController extends Controller
     public function store(LineRichMenuService $lineRichMenuService, MerchantRegisteredNotifier $notifier, Request $request)
     {
         try {
+            // 本人確認。user_id をフォームから受け取ると、他人の名義でサロンを作れてしまうため
+            // LIFF のアクセストークンからユーザーを決める
+            $profile = $this->getLineProfile((string) $request->input('access_token'));
+            $user = $profile ? User::where('line_id', $profile['line_id'])->first() : null;
+            if (!$user || !$user->line_id) {
+                return response()->json([
+                    'success' => false,
+                    'error' => 'LINEのユーザー情報を確認できませんでした。LINEから開き直してください。'
+                ], 403);
+            }
+
             // バリデーション
             $request->validate([
                 'name' => 'required|string|max:255',
-                'status' => 'required|integer|in:1,2',
                 'campaign_code' => 'nullable|string|max:255',
                 'postal_code1' => 'required|string|size:3',
                 'postal_code2' => 'required|string|size:4',
                 'address' => 'required|string|max:255',
                 'phone' => 'required|string|max:15',
                 'bank_account_name' => 'nullable|string|max:1000',
-                'user_id' => [
-                    'required',
-                    'exists:users,id',
-                    Rule::unique('merchants', 'user_id')->where(function ($query) {
-                        $query->whereNull('deleted_at');
-                    }),
-                ],
+                'agency_id' => 'nullable|integer|exists:agencies,id',
             ]);
 
-            // user_id から line_id を取得
-            $user = User::find($request->input('user_id'));
-
-            if (!$user || !$user->line_id) {
+            // 1人1サロンまで
+            if (Merchant::where('user_id', $user->id)->exists()) {
                 return response()->json([
                     'success' => false,
-                    'error' => 'LINE IDが見つかりません。'
-                ], 404);
+                    'error' => 'すでにサロンを登録済みです。'
+                ], 422);
             }
 
             $line_id = $user->line_id;
 
             // 店舗情報を作成
-            // 会員ランクは agency/admin の create/edit からのみ更新できる仕様なので、ここでは固定で1
+            // 入力項目だけを受け付ける。status（承認）・member_rank・is_test は代理店/管理画面でしか変えられない
             $merchant = Merchant::create(array_merge(
-                $request->except(['member_rank', 'merchant_code']),
-                ['member_rank' => 1]
+                $request->only([
+                    'name',
+                    'campaign_code',
+                    'postal_code1',
+                    'postal_code2',
+                    'address',
+                    'phone',
+                    'bank_account_name',
+                    'agency_id',
+                ]),
+                [
+                    'user_id' => $user->id,
+                    'status' => 2, // 未承認
+                    'member_rank' => 1,
+                ]
             ));
 
             // リッチメニュー更新

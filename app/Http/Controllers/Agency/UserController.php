@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Agency;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Merchant;
+use App\Models\MerchantMember;
 use App\Services\TestDataFilter;
 use Exception;
 use Illuminate\Http\Request;
@@ -13,6 +14,25 @@ use App\Services\LineRichMenuService;
 
 class UserController extends Controller
 {
+    /**
+     * ログイン中の代理店の加盟店に属するユーザー（オーナーまたはスタッフ）か
+     * （URL の ID を変えて他の代理店のユーザーを削除・変更できないように）
+     *
+     * @param User $user
+     * @return bool
+     */
+    private function belongsToOwnAgency(User $user)
+    {
+        $agencyId = auth('agencies')->id();
+
+        return Merchant::where('agency_id', $agencyId)->where('user_id', $user->id)->exists()
+            || MerchantMember::where('user_id', $user->id)
+                ->whereHas('merchant', function ($q) use ($agencyId) {
+                    $q->where('agency_id', $agencyId);
+                })
+                ->exists();
+    }
+
     /**
      * ユーザー一覧表示
      */
@@ -46,6 +66,9 @@ class UserController extends Controller
     {
         try {
             $user = User::findOrFail($id);
+            if (!$this->belongsToOwnAgency($user)) {
+                return redirect()->back()->withErrors(['error' => 'ユーザーが見つかりません。']);
+            }
             $user->delete();
             return redirect()->route('agencies.users.index')->with('success', 'ユーザーを削除しました。');
         } catch (Exception $e) {
@@ -64,6 +87,10 @@ class UserController extends Controller
      */
     public function updateRichmenu(LineRichMenuService $lineRichMenuService, Request $request, User $user)
     {
+        if (!$this->belongsToOwnAgency($user)) {
+            return response()->json(['success' => false, 'message' => 'ユーザーが見つかりません。'], 404);
+        }
+
         $request->validate([
             'richmenu_id' => 'required|string',
         ]);

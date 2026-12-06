@@ -26,6 +26,26 @@ class OrderController extends Controller
     }
 
     /**
+     * ログイン中の代理店が扱える注文だけに絞ったクエリ
+     * 一覧と同じく「加盟店がこの代理店に属する注文」と、代理店自身の発注（merchant_id = 0）。
+     * URL や order_ids の ID を変えて他の代理店の注文を見たり変えたりできないようにする。
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    private function ownOrders()
+    {
+        $agencyId = auth('agencies')->id();
+
+        return Order::where(function ($query) use ($agencyId) {
+            $query->whereHas('merchant', function ($q) use ($agencyId) {
+                $q->where('agency_id', $agencyId);
+            })->orWhere(function ($q) use ($agencyId) {
+                $q->where('merchant_id', 0)->where('agency_id', $agencyId);
+            });
+        });
+    }
+
+    /**
      * 注文一覧を表示
      */
     public function index(Request $request)
@@ -197,15 +217,18 @@ class OrderController extends Controller
     /**
      * 注文詳細を表示
      */
-    public function show(Order $order)
+    public function show($order)
     {
+        $order = $this->ownOrders()->findOrFail($order);
         $order->load('details.product', 'merchant', 'agency');
 
         return view('agencies.orders.show', compact('order'));
     }
 
-    public function updateStatus(Request $request, Order $order)
+    public function updateStatus(Request $request, $order)
     {
+        $order = $this->ownOrders()->findOrFail($order);
+
         // バリデーション
         $validated = $request->validate([
             'status' => 'required|integer|in:1,2,3,9'
@@ -232,14 +255,16 @@ class OrderController extends Controller
     {
         // バリデーション
         $validated = $request->validate([
-            'status' => 'required|integer|in:1,2,3,9'
+            'status' => 'required|integer|in:1,2,3,9',
+            'order_ids' => 'required|array',
+            'order_ids.*' => 'integer',
         ]);
 
-        $orderIds = $request->order_ids;
         $newStatus = $validated['status'];
 
-        // 一括更新前の注文データを取得
-        $orders = Order::whereIn('id', $orderIds)->get();
+        // 一括更新前の注文データを取得（自分の代理店の注文だけ）
+        $orders = $this->ownOrders()->whereIn('id', $validated['order_ids'])->get();
+        $orderIds = $orders->pluck('id');
 
         // 一括更新を実行
         Order::whereIn('id', $orderIds)->update(['status' => $newStatus]);
