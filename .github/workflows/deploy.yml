@@ -57,6 +57,28 @@ jobs:
             set -e
             cd ${{ env.APP_DIR }}
             git pull
+
+            # .env やソースをブラウザから読めないよう、.htaccess の先頭に保護ブロックを入れる。
+            # サーバーの .htaccess はリポジトリ管理外なので、既存の記述は残して差し替える。
+            touch .htaccess
+            cp .htaccess .htaccess.before-protect
+            sed '/# BEGIN ykk08ok-protect/,/# END ykk08ok-protect/d' .htaccess.before-protect > .htaccess.rest
+            cat deploy/htaccess-protect.conf .htaccess.rest > .htaccess
+            rm -f .htaccess.rest
+            # サイトが開けなくなったら元に戻してデプロイを止める
+            TOP=$(curl -s -o /dev/null -w '%{http_code}' https://lme-order.net/ykk08ok/order/list || echo 000)
+            if [ "$TOP" -ge 500 ]; then
+              cp .htaccess.before-protect .htaccess
+              echo "protect block broke the site (HTTP $TOP); restored .htaccess"
+              exit 1
+            fi
+            ENV_CODE=$(curl -s -o /dev/null -w '%{http_code}' https://lme-order.net/ykk08ok/.env || echo 000)
+            echo "top page: $TOP / .env: $ENV_CODE"
+            if [ "$ENV_CODE" = "200" ]; then
+              echo ".env is still public"
+              exit 1
+            fi
+
             php artisan migrate --force
             cd public
             test -f build_new/manifest.json
