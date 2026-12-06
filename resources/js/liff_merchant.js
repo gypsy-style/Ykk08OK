@@ -28,7 +28,11 @@ async function main() {
         if (!accessToken) {
             throw new Error('アクセストークンが取得できませんでした。');
         }
-        console.log('アクセストークン:', accessToken);
+        // 登録時にサーバーが本人を確認するため、フォームに入れて一緒に送る
+        const tokenField = document.getElementById('access_token');
+        if (tokenField) {
+            tokenField.value = accessToken;
+        }
 
         // サーバーにPOSTリクエストを送信してユーザーIDを取得
         const userId = await fetchUserIdFromServer(accessToken);

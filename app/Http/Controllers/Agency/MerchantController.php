@@ -19,6 +19,43 @@ use Symfony\Component\Routing\Exception\RouteNotFoundException;
 
 class MerchantController extends Controller
 {
+    /** 代理店が登録・更新できる項目（agency_id と is_test は含めない） */
+    private const EDITABLE_FIELDS = [
+        'name',
+        'name_kana',
+        'merchant_code',
+        'campaign_code',
+        'status',
+        'member_rank',
+        'postal_code1',
+        'postal_code2',
+        'address',
+        'phone',
+        'bank_account_name',
+        'user_id',
+    ];
+
+    /**
+     * ログイン中の代理店ID
+     *
+     * @return int
+     */
+    private function agencyId()
+    {
+        return auth('agencies')->id();
+    }
+
+    /**
+     * ログイン中の代理店の加盟店だけに絞ったクエリ
+     * （URL の ID を変えて他の代理店の加盟店を編集・削除できないように）
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    private function ownMerchants()
+    {
+        return Merchant::where('agency_id', $this->agencyId());
+    }
+
     public function index()
     {
         // ログイン中のagency_idを取得
@@ -70,7 +107,12 @@ class MerchantController extends Controller
             'name_kana.regex' => 'ふりがなはひらがなで始めてください。',
         ]);
 
-        $merchant = Merchant::create($request->all());
+        // 画面の入力項目だけを保存し、代理店はログイン中の代理店に固定する
+        // （$request->all() だと agency_id や is_test を書き換えて送れてしまう）
+        $merchant = Merchant::create(array_merge(
+            $request->only(self::EDITABLE_FIELDS),
+            ['agency_id' => $this->agencyId()]
+        ));
 
         $notifier->notify($merchant);
 
@@ -79,7 +121,7 @@ class MerchantController extends Controller
 
     public function edit($id)
     {
-        $merchant = Merchant::findOrFail($id);
+        $merchant = $this->ownMerchants()->findOrFail($id);
         return view('agencies.merchants.edit', compact('merchant'));
     }
 
@@ -107,8 +149,8 @@ class MerchantController extends Controller
             'name_kana.regex' => 'ふりがなはひらがなで始めてください。',
         ]);
 
-        $merchant = Merchant::findOrFail($id);
-        $merchant->update($request->all());
+        $merchant = $this->ownMerchants()->findOrFail($id);
+        $merchant->update($request->only(self::EDITABLE_FIELDS));
 
         // user_id から line_id を取得
         $user_id = $request->input('user_id');
@@ -158,7 +200,7 @@ class MerchantController extends Controller
     public function destroy(LineRichMenuService $lineRichMenuService, $id)
     {
         $richmenu_2 = \App\Services\RichMenuSlots::id('RICHMENU_ID_2');
-        $merchant = Merchant::findOrFail($id);
+        $merchant = $this->ownMerchants()->findOrFail($id);
         $merchant_id = $merchant->id;
         $owner_id = $merchant->user_id;
         $owner = User::find($owner_id);
@@ -193,7 +235,7 @@ class MerchantController extends Controller
      */
     public function restore($id)
     {
-        $merchant = Merchant::onlyTrashed()->findOrFail($id);
+        $merchant = $this->ownMerchants()->onlyTrashed()->findOrFail($id);
         $merchant->restore(); // 論理削除を解除
 
         return redirect()->route('agencies.merchants.index')->with('success', '加盟店を復元しました。');

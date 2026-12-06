@@ -50,7 +50,7 @@
                         <p class="lmf-btn_box btn_small"><input type="submit" value="サロン登録"></p>
                 </div>
                 <input type="hidden" name="user_id" id="user_id" class="form-control" value="{{ old('user_id') }}" required>
-                <input type="hidden" name="status" value="2">
+                <input type="hidden" name="access_token" id="access_token" value="">
 
 
             </form>
