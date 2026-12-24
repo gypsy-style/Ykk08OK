@@ -9,6 +9,7 @@ use App\Models\Merchant;
 use App\Models\MerchantMember;
 use App\Models\Order;
 use App\Services\MerchantAccess;
+use App\Services\ShippingFeeService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\URL;
 use App\Services\ActivityLogService;
@@ -162,11 +163,13 @@ class OrderController extends Controller
             $totalQuantity += $product->quantity; // 合計に加算
         }
 
-        // 送料の計算（20,000円以下なら770円）
-        // $shippingFee = ($totalPrice <= 20000) ? 770 : 0;
-        $shippingFee = 0;
-        // 税込合計（10%）
-        $grandTotalTaxIncluded = (int) round($totalPrice * 1.1) + $shippingFee;
+        // 送料（管理画面の送料設定 × 加盟店住所の都道府県）。都道府県が判別できなければ未確定
+        $shippingTable = ShippingFeeService::tableFor($merchant);
+        $shippingFee = $shippingTable !== null
+            ? ShippingFeeService::feeFromTable($shippingTable, (int) round($totalPrice * 1.1))
+            : null;
+        // 税込合計（10%）+ 送料
+        $grandTotalTaxIncluded = (int) round($totalPrice * 1.1) + ($shippingFee ?? 0);
 
         // 4. ビューに渡す
         return view('order.register', [
@@ -174,6 +177,7 @@ class OrderController extends Controller
             'products' => $products,
             'totalPrice' => $totalPrice,
             'shippingFee' => $shippingFee,
+            'shippingTable' => $shippingTable,
             'totalQuantity' => $totalQuantity,
             'user_id' => $userId,
             'grandTotalTaxIncluded' => $grandTotalTaxIncluded,
@@ -248,9 +252,9 @@ class OrderController extends Controller
             $unitPrice = $product->getPriceForRank($memberRank);
             $totalPrice += $unitPrice * $items[$product->id];
         }
-        // 送料の計算（20,000円以下なら770円）
-        // $shippingFee = ($totalPrice <= 20000) ? 770 : 0;
-        $shippingFee = 0;
+        // 送料は注文時点の設定で確定保存する（設定を後で変えても過去の注文は変わらない）。
+        // 都道府県が判別できないときは0で保存し、本部が注文詳細で入力する
+        $shippingFee = ShippingFeeService::calculate($merchant, (int) $totalPrice) ?? 0;
 
         try {
             DB::beginTransaction();

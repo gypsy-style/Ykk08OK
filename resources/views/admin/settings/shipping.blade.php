@@ -11,6 +11,12 @@
         align-items: flex-start;
         gap: 18px;
     }
+    .shipping-note {
+        margin: 8px 0 0;
+        font-size: 12px;
+        line-height: 1.7;
+        color: #666;
+    }
     .shipping-threshold {
         display: flex;
         align-items: center;
@@ -100,6 +106,11 @@
                             @error('threshold')
                                 <p class="shipping-error">{{ $message }}</p>
                             @enderror
+                            <p class="shipping-note">
+                                注文の税込商品合計が送料設定金額<b>以下</b>なら「送料設定」、<b>超えた</b>場合は右の金額が送料になります（送料設定金額が空欄なら常に「送料設定」）。<br>
+                                都道府県は加盟店の住所の先頭から判定します。判定できない加盟店の注文は送料未確定（0円）で入り、注文詳細で本部が入力します。<br>
+                                保存した設定はこれから入る注文に使われ、すでに入っている注文の送料は変わりません。
+                            </p>
                         </div>
 
                         <table class="shipping-table">
