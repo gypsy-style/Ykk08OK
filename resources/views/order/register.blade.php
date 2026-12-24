@@ -57,13 +57,14 @@
 						@endif
 					</div>
 					@php
-					$taxAmount = $grandTotalTaxIncluded - $totalPrice;
+					// 送料は消費税に含めない（送料設定は税込で入力されている）
+					$taxAmount = (int) round($totalPrice * 1.1) - $totalPrice;
 					@endphp
 					<div class="lmf-order_total">
 						<b class="label">小計</b><span class="quantity">[{{$totalQuantity}}点]</span><b class="item_price sub_total_price">{{ number_format($totalPrice) }}円</b>
 					</div>
 					<div class="lmf-order_costs">
-						<p>送料：未確定<br>
+						<p>送料：<span class="shipping_price">{{ $shippingFee === null ? '未確定' : number_format($shippingFee) . '円' }}</span><br>
 							消費税（10%）：<span class="tax_price">{{ number_format($taxAmount) }}</span>円</p>
 					</div>
 					<div class="lmf-order_total">
@@ -172,6 +173,9 @@
 			updateTotalPrice();
 		});
 
+		// 送料表（都道府県が判別できない加盟店は null）
+		const shippingTable = @json($shippingTable);
+
 		// 合計金額を更新する関数
 		function updateTotalPrice() {
 			let total = 0;
@@ -187,15 +191,21 @@
 				}
 			});
 
-			// 送料の計算（20,000円以下なら770円）
-			// let shippingFee = (total <= 20000) ? 770 : 0;
-			let shippingFee = 0;
+			// 送料（サーバーの ShippingFeeService::feeFromTable と同じ計算）
+			// 税込商品合計が送料設定金額以下なら under、超えたら over。都道府県不明なら未確定
+			let totalTaxIncluded = Math.round(total * 1.1);
+			let shippingFee = null;
+			if (shippingTable) {
+				shippingFee = (shippingTable.threshold !== null && totalTaxIncluded > shippingTable.threshold)
+					? shippingTable.over
+					: shippingTable.under;
+			}
 			// 税込合計（10%）+ 送料
-			let grandTotalTaxIncluded = Math.round(total * 1.1) + shippingFee;
-			let taxAmount = grandTotalTaxIncluded - total;
+			let grandTotalTaxIncluded = totalTaxIncluded + (shippingFee || 0);
+			let taxAmount = totalTaxIncluded - total;
 
 			$('.lmf-order_total .quantity').text("[" + totalQuantity + "点]");
-			$('.shipping_price').text(shippingFee.toLocaleString() + "円");
+			$('.shipping_price').text(shippingFee === null ? '未確定' : shippingFee.toLocaleString() + "円");
 			$('.sub_total_price').text(total.toLocaleString() + "円");
 			$('.grand_total_price').text(grandTotalTaxIncluded.toLocaleString() + "円");
 			$('.tax_price').text(taxAmount.toLocaleString());

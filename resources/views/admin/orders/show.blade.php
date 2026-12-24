@@ -84,6 +84,9 @@ default: return $action;
 									<span style="white-space:nowrap;"><input type="number" inputmode="numeric" id="shipping-fee-input" value="{{ $order->shipping_fee }}" min="0" style="width:80px; max-width:100%; padding:4px 8px; border:1px solid #aaa; border-radius:4px; background:#fff; color:#333; font-size:16px;">円</span>
 									<button type="button" id="shipping-fee-save" style="padding:4px 12px; background:#4a90d9; color:#fff; border:none; border-radius:4px; font-size:14px; cursor:pointer; white-space:nowrap;">保存</button>
 								</div>
+								@if(\App\Services\ShippingFeeService::prefectureOf(optional($order->merchant)->address) === null)
+									<p style="margin:4px 0 0; color:#c0392b; font-size:12px; white-space:normal; text-align:right;">住所から都道府県を判定できないため、送料が自動で入っていません</p>
+								@endif
 							@else
 								{{ $order->shipping_fee }}円
 							@endif
